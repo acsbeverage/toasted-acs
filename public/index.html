@@ -3461,6 +3461,16 @@ function updateItemDiscount(idx,val){
 function updateItemNotes(idx,val){
   currentOrder.items[idx].notes=val.trim();
 }
+// Sample orders: unchecked = standard 50% supplier funded, checked = 100% supplier funded (drives the monthly billbacks)
+function sampleFullBox(item,idx,kind,isSample){
+  if(!isSample||item._fee)return'';
+  const fn=kind==='edit'?'updateEditSampleFull':'updateItemSampleFull';
+  return`<label style="display:flex;align-items:center;gap:5px;margin-top:5px;font-size:11px;color:var(--text2);white-space:nowrap;cursor:pointer" title="Checked = this sample is 100% supplier funded. Unchecked = standard 50%."><input type="checkbox" ${item.sampleFull?'checked':''} onchange="${fn}(${idx},this.checked)"/> 100% supplier funded</label>`;
+}
+function updateItemSampleFull(idx,on){currentOrder.items[idx].sampleFull=!!on}
+function updateEditSampleFull(idx,on){window._editItems[idx].sampleFull=!!on}
+function _orderIsSampleCtx(){return !!(currentOrder&&(currentOrder.orderType==='sample'||isSampleAcct(currentOrder.acct)))}
+function _editIsSampleCtx(){const o=ORDERS.find(x=>x.id===editingOrderId);return !!(o&&(o.isSample||o.orderType==='sample'||isSampleAcct(o.acct)))}
 
 // Updates the Portal's floating cart button. Safe to call from anywhere, including the
 // shared renderLineItems -- no-ops entirely if the button isn't on the page (main app context).
@@ -3544,7 +3554,7 @@ function renderLineItems(){
       <td><div style="display:flex;align-items:center;gap:4px">${qtyStep('new',idx,'bottles',item.bottles||'',maxLoose,'tbl')}<span style="font-size:10px;color:var(--text3)">/${maxLoose}</span></div></td>
       <td id="tb-${idx}" style="font-size:12px;color:var(--text2);white-space:nowrap">${itemTotalBottles(item)} btl</td>
       <td><div style="display:flex;align-items:center;gap:2px"><input type="number" class="qty-input" style="width:54px" value="${item.discountPct||0}" min="0" max="100" step="0.5" onchange="updateItemDiscount(${idx},this.value)"/><span style="font-size:11px;color:var(--text3)">%</span></div></td>
-      <td><input type="text" class="finput" style="width:120px;font-size:12px;padding:6px 8px" value="${(item.notes||'').replace(/"/g,'&quot;')}" placeholder="Optional..." onchange="updateItemNotes(${idx},this.value)"/></td>
+      <td><input type="text" class="finput" style="width:120px;font-size:12px;padding:6px 8px" value="${(item.notes||'').replace(/"/g,'&quot;')}" placeholder="Optional..." onchange="updateItemNotes(${idx},this.value)"/>${sampleFullBox(item,idx,'new',_orderIsSampleCtx())}</td>
       <td id="lt-${idx}" style="font-weight:600;white-space:nowrap">${item.discountPct>0?`<div style="font-size:10px;color:var(--text3);text-decoration:line-through">${fmt(itemUnitPrice(item,p)*itemTotalBottles(item))}</div>`:''}${fmt(itemLineTotal(item))}</td>
       <td style="position:sticky;right:0;background:#fff"><button class="btn-delete-item" onclick="removeLineItem(${idx})"><i class="ti ti-trash"></i></button></td>
     </tr>`;
@@ -3613,6 +3623,7 @@ function renderLineItems(){
       <div class="li-row">
         <input type="text" class="finput" style="font-size:15px;padding:10px" value="${(item.notes||'').replace(/"/g,'&quot;')}" placeholder="Optional..." onchange="updateItemNotes(${idx},this.value)"/>
       </div>
+      ${sampleFullBox(item,idx,'new',_orderIsSampleCtx())}
 
       <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:12px">
         <div style="font-size:13px;color:var(--text2)">${itemTotalBottles(item)} total btl</div>
@@ -6389,7 +6400,7 @@ function renderEditItems(){
     }
     const p=prodBySku(item.sku);if(!p)return'';const price=itemUnitPrice(item,p);const maxLoose=p.btl;
     const nameCell=`<td style="font-weight:500;color:var(--gold);cursor:pointer" onclick="closeModal('modal-edit-order');openProductPricing('${p.sku.replace(/'/g,"\\'")}')" title="View pricing for ${p.name.replace(/"/g,'&quot;')}">${p.name}</td>`;
-    return`<tr>${nameCell}<td>${stockChip(p)}</td><td><select class="inline-sel" onchange="updateEditTier(${idx},this.value)">${buildTierOptions(p,item,true,editingAcctId)}</select></td><td style="color:var(--text2);font-size:12px"><div style="font-weight:600;color:var(--text)">$${(price*p.btl).toFixed(2)}/cs</div><div style="font-size:11px">$${price.toFixed(2)}/btl${item._manual?' <span style="color:#8A6100;font-weight:600">(custom)</span>':''}</div>${isAdminUser?`<button onclick="openCustomPriceModal('edit',${idx})" style="background:none;border:none;cursor:pointer;color:var(--gold);font-size:10px;text-decoration:underline;padding:0;margin-top:2px" title="Set custom price">Set price</button>`:''}</td><td>${qtyStep('edit',idx,'cases',item.cases||'',0,'tbl')}</td><td>${qtyStep('edit',idx,'bottles',item.bottles||'',maxLoose,'tbl')}</td><td id="etb-${idx}" style="color:var(--text2);font-size:12px">${itemTotalBottles(item)} btl</td><td><div style="display:flex;align-items:center;gap:2px"><input type="number" class="qty-input" style="width:54px" value="${item.discountPct||0}" min="0" max="100" step="0.5" onchange="updateEditDiscount(${idx},this.value)"/><span style="font-size:11px;color:var(--text3)">%</span></div></td><td><input type="text" class="finput" style="width:120px;font-size:12px;padding:6px 8px" value="${(item.notes||'').replace(/"/g,'&quot;')}" placeholder="Optional..." onchange="updateEditNotes(${idx},this.value)"/></td><td id="elt-${idx}" style="font-weight:600">${item.discountPct>0?`<div style="font-size:10px;color:var(--text3);text-decoration:line-through">${fmt(itemUnitPrice(item,p)*itemTotalBottles(item))}</div>`:''}${fmt(itemLineTotal(item))}</td><td style="position:sticky;right:0;background:#fff"><button class="btn-delete-item" onclick="removeEditItem(${idx})"><i class="ti ti-trash"></i></button></td></tr>`}).join('')+'</tbody></table></div>';
+    return`<tr>${nameCell}<td>${stockChip(p)}</td><td><select class="inline-sel" onchange="updateEditTier(${idx},this.value)">${buildTierOptions(p,item,true,editingAcctId)}</select></td><td style="color:var(--text2);font-size:12px"><div style="font-weight:600;color:var(--text)">$${(price*p.btl).toFixed(2)}/cs</div><div style="font-size:11px">$${price.toFixed(2)}/btl${item._manual?' <span style="color:#8A6100;font-weight:600">(custom)</span>':''}</div>${isAdminUser?`<button onclick="openCustomPriceModal('edit',${idx})" style="background:none;border:none;cursor:pointer;color:var(--gold);font-size:10px;text-decoration:underline;padding:0;margin-top:2px" title="Set custom price">Set price</button>`:''}</td><td>${qtyStep('edit',idx,'cases',item.cases||'',0,'tbl')}</td><td>${qtyStep('edit',idx,'bottles',item.bottles||'',maxLoose,'tbl')}</td><td id="etb-${idx}" style="color:var(--text2);font-size:12px">${itemTotalBottles(item)} btl</td><td><div style="display:flex;align-items:center;gap:2px"><input type="number" class="qty-input" style="width:54px" value="${item.discountPct||0}" min="0" max="100" step="0.5" onchange="updateEditDiscount(${idx},this.value)"/><span style="font-size:11px;color:var(--text3)">%</span></div></td><td><input type="text" class="finput" style="width:120px;font-size:12px;padding:6px 8px" value="${(item.notes||'').replace(/"/g,'&quot;')}" placeholder="Optional..." onchange="updateEditNotes(${idx},this.value)"/>${sampleFullBox(item,idx,'edit',_editIsSampleCtx())}</td><td id="elt-${idx}" style="font-weight:600">${item.discountPct>0?`<div style="font-size:10px;color:var(--text3);text-decoration:line-through">${fmt(itemUnitPrice(item,p)*itemTotalBottles(item))}</div>`:''}${fmt(itemLineTotal(item))}</td><td style="position:sticky;right:0;background:#fff"><button class="btn-delete-item" onclick="removeEditItem(${idx})"><i class="ti ti-trash"></i></button></td></tr>`}).join('')+'</tbody></table></div>';
 
   const cardsHtml=window._editItems.map((item,idx)=>{
     if(item.sku===DELIVERY_FEE_SKU){
@@ -6453,6 +6464,7 @@ function renderEditItems(){
       <div class="li-row">
         <input type="text" class="finput" style="font-size:15px;padding:10px" value="${(item.notes||'').replace(/"/g,'&quot;')}" placeholder="Optional..." onchange="updateEditNotes(${idx},this.value)"/>
       </div>
+      ${sampleFullBox(item,idx,'edit',_editIsSampleCtx())}
 
       <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:12px">
         <div style="font-size:13px;color:var(--text2)">${itemTotalBottles(item)} total btl</div>
@@ -15532,6 +15544,7 @@ async function billbackPreview(){
     h+='</table></div>';
   }
   if(p.unmatched.length)h+='<div style="margin-top:10px;padding:10px 12px;background:#FFF6E5;border:1px solid #F0D49A;border-radius:var(--radius);font-size:12px"><b>'+p.unmatched.length+' billback line'+(p.unmatched.length!==1?'s':'')+' not tied to a supplier</b> (not billed). Add the item # to that supplier\'s products in the PO tab:<br>'+p.unmatched.slice(0,15).map(u=>_bbEsc(u.sku)+' '+_bbEsc(u.wine)+' ('+_bbEsc(u.producer)+') '+_bbMoney(u.amount)).join('<br>')+(p.unmatched.length>15?'<br>...and '+(p.unmatched.length-15)+' more':'')+'</div>';
+  if(p.missingFob&&p.missingFob.length)h+='<div style="margin-top:10px;padding:10px 12px;background:#FFF6E5;border:1px solid #F0D49A;border-radius:var(--radius);font-size:12px"><b>'+p.missingFob.length+' sample line'+(p.missingFob.length!==1?'s':'')+' with no FOB case price in the PO tab</b> (billed at $0):<br>'+p.missingFob.slice(0,15).map(u=>_bbEsc(u.sku)+' '+_bbEsc(u.wine)+' ('+_bbEsc(u.producer)+') '+_bbEsc(u.invoice)).join('<br>')+(p.missingFob.length>15?'<br>...and '+(p.missingFob.length-15)+' more':'')+'</div>';
   if(!p.suppliers.length&&!p.unmatched.length)h+='<div style="font-size:12px;color:var(--text3)">No billbacks for this month.</div>';
   box.innerHTML=h;
 }
