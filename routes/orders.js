@@ -127,7 +127,7 @@ async function buildOrdersList(user, since) {
     let items = [];
     if (orderIds.length > 0) {
       items = await getAll(
-        `SELECT order_id, sku, cases, bottles, tier, discount_pct, is_fee, fee_amt, fee_count, is_manual, rate, notes FROM order_items WHERE order_id = ANY($1) ORDER BY sort_order`,
+        `SELECT order_id, sku, cases, bottles, tier, discount_pct, is_fee, fee_amt, fee_count, is_manual, rate, notes, sample_full FROM order_items WHERE order_id = ANY($1) ORDER BY sort_order`,
         [orderIds]);
     }
     const _acctOfOrder = {}; rows.forEach(r => { _acctOfOrder[r.id] = r.acct_id; });
@@ -141,7 +141,7 @@ async function buildOrdersList(user, since) {
         _fee: item.is_fee, feeAmt: item.fee_amt ? parseFloat(item.fee_amt) : undefined,
         count: item.fee_count, _manual: item.is_manual,
         rate: item.rate !== null ? parseFloat(item.rate) : undefined,
-        notes: item.notes || '',
+        notes: item.notes || '', sampleFull: !!item.sample_full,
         lanePrice: lanePriceOf(_lanes, item, _acctOfOrder[item.order_id]),
       });
     });
@@ -177,6 +177,8 @@ function ensureConfirmedAtColumn() {
     // later "Fetch payments" doesn't just apply the same (wrong) payment again.
     _confirmedAtReady = query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ`)
       .then(() => query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS ignored_qbo_payment_ids TEXT`))
+      // Sample orders: a line marked "100% supplier funded" (otherwise the supplier funds the standard 50%).
+      .then(() => query(`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS sample_full BOOLEAN DEFAULT FALSE`))
       .catch(err => { _confirmedAtReady = null; throw err; });
   }
   return _confirmedAtReady;
@@ -328,7 +330,7 @@ router.get('/:id/items', requireAuth, async (req, res) => {
       _fee: item.is_fee, feeAmt: item.fee_amt ? parseFloat(item.fee_amt) : undefined,
       count: item.fee_count, _manual: item.is_manual,
       rate: item.rate !== null ? parseFloat(item.rate) : undefined,
-      notes: item.notes || '',
+      notes: item.notes || '', sampleFull: !!item.sample_full,
       lanePrice: lanePriceOf(_lanes, item, order.acct_id),
     }));
     res.json({ ok: true, items });
@@ -403,7 +405,7 @@ router.get('/report-data', requireAuth, async (req, res) => {
         _fee: item.is_fee, feeAmt: item.fee_amt ? parseFloat(item.fee_amt) : undefined,
         count: item.fee_count, _manual: item.is_manual,
         rate: item.rate !== null ? parseFloat(item.rate) : undefined,
-        notes: item.notes || '',
+        notes: item.notes || '', sampleFull: !!item.sample_full,
         lanePrice: lanePriceOf(_lanes, item, _acctOfOrder[item.order_id]),
       });
     });
@@ -435,6 +437,7 @@ router.get('/report-data', requireAuth, async (req, res) => {
 
 router.post('/', requireAuth, async (req, res) => {
   try {
+    await ensureConfirmedAtColumn();   // makes sure order_items.sample_full exists before items are saved
     let { id, acct, rep, date, delivery, status, orderType, po, notes,
             isSample, waiveDelivery, waiveBrokenCase, waiveCRV, items, placedByLabel,
             clientRequestId } = req.body;
@@ -618,11 +621,11 @@ router.post('/', requireAuth, async (req, res) => {
         const item = items[i];
         await query(`
           INSERT INTO order_items (order_id,sku,cases,bottles,tier,discount_pct,
-            is_fee,fee_amt,fee_count,is_manual,rate,sort_order,notes)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+            is_fee,fee_amt,fee_count,is_manual,rate,sort_order,notes,sample_full)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
         `, [id, item.sku, item.cases||0, item.bottles||0, item.tier||'frontline',
             item.discountPct||0, !!item._fee, item.feeAmt||null, item.count||null,
-            !!item._manual, item.rate||null, i, item.notes||null]);
+            !!item._manual, item.rate||null, i, item.notes||null, !!item.sampleFull]);
       }
       // Deduct inventory for real (non-fee) product lines -- case-equivalent quantity per SKU,
       // matching the same calculation already used above for tier-minimum validation.
@@ -800,11 +803,11 @@ async function patchOrderHandler(req, res) {
         const item = items[i];
         await query(`
           INSERT INTO order_items (order_id,sku,cases,bottles,tier,discount_pct,
-            is_fee,fee_amt,fee_count,is_manual,rate,sort_order,notes)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+            is_fee,fee_amt,fee_count,is_manual,rate,sort_order,notes,sample_full)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
         `, [req.params.id, item.sku, item.cases||0, item.bottles||0, item.tier||'frontline',
             item.discountPct||0, !!item._fee, item.feeAmt||null, item.count||null,
-            !!item._manual, item.rate||null, i, item.notes||null]);
+            !!item._manual, item.rate||null, i, item.notes||null, !!item.sampleFull]);
       }
       // Delta is "new minus old" in case-equivalents -- a positive delta means more was
       // ordered than before, so stock decreases by that amount (and vice versa). Batched into
