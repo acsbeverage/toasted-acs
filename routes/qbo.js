@@ -662,4 +662,6 @@ router.post('/customers/sync', requireAdmin, async (req, res) => {
   }
 });
 
+// Lets the monthly billback job (routes/billbacks.js) reuse the existing QuickBooks connection.
+router.helpers = { getConnection, qboApi, qboQuery, findCustomerByName };
 module.exports = router;
