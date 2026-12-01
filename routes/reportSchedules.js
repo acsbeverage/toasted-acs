@@ -371,6 +371,8 @@ router.post('/:id/run', requireAdmin, async (req, res) => {
 
 // ─── AUTOMATED SCHEDULER (called periodically by node-cron in server.js) ─
 async function runDueSchedules() {
+  // Monthly supplier billbacks (self-gating: only acts on the 2nd-10th, once per month).
+  try { require('./billbacks').runDueBillbacks().catch(e => console.error('Billbacks error:', e.message)); } catch (e) { console.error('Billbacks load error:', e.message); }
   try {
     const due = await getAll(
       `SELECT * FROM report_schedules WHERE active=TRUE AND next_send <= $1`,
@@ -405,4 +407,4 @@ async function runDueSchedules() {
   }
 }
 
-module.exports = { router, runDueSchedules };
+module.exports = { router, runDueSchedules, buildRA5, nowPacific, todayStr };
