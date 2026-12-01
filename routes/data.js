@@ -6,6 +6,9 @@ const sgMail = require('@sendgrid/mail');
 
 const FROM_EMAIL = process.env.FROM_EMAIL || 'accounting@acsbeverage.com';
 const FROM_NAME  = process.env.FROM_NAME  || 'Toasted -- ACS Beverage Co.';
+// Monthly supplier billbacks (preview / run / history) -- see routes/billbacks.js
+router.use('/billbacks', require('./billbacks').router);
+
 const NEW_ACCOUNT_NOTIFY_EMAILS = (process.env.NOTIFY_EMAILS || 'kevin@acsbeverage.com,jessica@acsbeverage.com')
   .split(',').map(e => e.trim()).filter(Boolean);
 
