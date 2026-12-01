@@ -78,7 +78,13 @@ const TIER_LABELS = {
   brand3: '3 Case Brand Family', brand5: '5 Case Brand Family',
 };
 
+let _sampleColReady = null;
+function ensureSampleFullColumn() {
+  if (!_sampleColReady) _sampleColReady = query(`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS sample_full BOOLEAN DEFAULT FALSE`).catch(e => { _sampleColReady = null; throw e; });
+  return _sampleColReady;
+}
 async function buildRA5(from, to, producers, producerLabel) {
+  await ensureSampleFullColumn();
   // Depletions count an order in the month it was DELIVERED (its delivery date), and only once it is
   // marked delivered. Falls back to the order date if an order has no delivery date.
   const dateExpr = `COALESCE(o.delivery, o.date)`;
@@ -91,7 +97,9 @@ async function buildRA5(from, to, producers, producerLabel) {
             a.name as account_name, a.lic as abc_number, a.ship_street, a.ship_city, a.ship_state, a.ship_zip, a.id as account_id,
             u.fname as rep_fname, u.lname as rep_lname,
             o.id as invoice_number, o.po as po_number, COALESCE(o.delivery, o.date) AS date, o.is_sample, o.notes as order_notes,
-            oi.cases, oi.bottles, oi.rate, oi.tier, oi.notes as line_notes, oi.discount_pct, oi.is_manual,
+            oi.cases, oi.bottles, oi.rate, oi.tier, oi.notes as line_notes, oi.discount_pct, oi.is_manual, oi.sample_full,
+            (o.is_sample OR o.order_type = 'sample' OR COALESCE(a.is_sample_account, FALSE) OR a.name ~* '^\\s*samples?\\y') AS sample_like,
+            (SELECT pp.case_price FROM po_products pp WHERE pp.vintage = p.sku AND pp.case_price > 0 ORDER BY pp.id LIMIT 1) AS po_case_price,
             (SELECT ptp.price FROM product_tier_prices ptp
              WHERE ptp.sku = oi.sku AND ptp.tier_name = oi.tier
                AND (ptp.account_id = o.acct_id OR ptp.account_id IS NULL)
@@ -128,6 +136,7 @@ async function buildRA5(from, to, producers, producerLabel) {
     'Shipping Street', 'Shipping City', 'Shipping State', 'Shipping Zip Code',
     'FOB Price', 'Account ID', 'Bottle Size', 'Pack Size', 'Wine Category',
   ];
+  const missingFob = [];
   const out = rows.map(r => {
     const qty = (r.cases || 0) + (r.bottles || 0) / (r.btl || 1); // case-equivalent, matching the fractional format the real report uses
     const isStandardTier = !!STANDARD_PRICE_COL[r.tier];
@@ -163,6 +172,14 @@ async function buildRA5(from, to, producers, producerLabel) {
     } else {
       billBackAmount = 0;
     }
+    // Sample orders: the supplier funds the sample. Billback = the item's FOB case cost from the PO tab x the
+    // funded share (50% standard, 100% when the line is marked "100% supplier funded") -- this replaces the
+    // tier DA for these lines. No PO-tab FOB price = $0 and the line is reported in missingFob.
+    if (r.sample_like) {
+      const fobCase = parseFloat(r.po_case_price) || 0;
+      if (fobCase > 0) billBackAmount = fobCase * (r.sample_full ? 1 : 0.5);
+      else { billBackAmount = 0; missingFob.push({ sku: r.wine_code, wine: r.wine_name, producer: r.producer, invoice: r.invoice_number, account: r.account_name || '' }); }
+    }
     const billBackTotal = billBackAmount * qty;
     return [
       r.wine_name, r.wine_code, r.vintage || '', r.producer,
@@ -177,7 +194,7 @@ async function buildRA5(from, to, producers, producerLabel) {
       parseFloat(r.fob_price || 0), r.account_id || '', r.bottle_size || '', r.btl, r.cat || '',
     ];
   });
-  return { headers, rows: out };
+  return { headers, rows: out, missingFob };
 }
 
 async function buildRBInventory(sched) {
