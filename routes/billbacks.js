@@ -104,7 +104,7 @@ async function buildPlan(period) {
 
   for (const r of data.rows) {
     const total = Number(r[H['Bill Back Total']]) || 0;
-    if (!(total > 0) || r[H['Sample Order']] === 'Yes') continue;
+    if (!(total > 0)) continue;   // sample lines are included (FOB-based, see buildRA5)
     considered++;
     const sku = String(r[H['Wine Code']] || '').trim();
     const producer = r[H['Producer']] || '';
@@ -135,7 +135,7 @@ async function buildPlan(period) {
       existing: e ? { status: e.status, docNumber: e.doc_number, qboInvoiceId: e.qbo_invoice_id } : null,
     };
   }).sort((a, b) => a.supplier.localeCompare(b.supplier));
-  return { ...info, considered, suppliers, unmatched, grandTotal: r2(suppliers.reduce((s, x) => s + x.total, 0)) };
+  return { ...info, considered, suppliers, unmatched, missingFob: data.missingFob || [], grandTotal: r2(suppliers.reduce((s, x) => s + x.total, 0)) };
 }
 
 // ── QuickBooks helpers ───────────────────────────────────────────────────────────────────────────────
@@ -222,7 +222,7 @@ async function runBillbacks(period) {
   try { const t = await h.qboQuery(null, `SELECT * FROM Term WHERE Name = '${TERMS_NAME}'`); term = t.QueryResponse && t.QueryResponse.Term && t.QueryResponse.Term[0]; } catch (e) { /* due date is still set */ }
   const state = { item, term, nextNumber: await nextDocNumber() };
 
-  const summary = { period: plan.period, label: plan.label, created: [], alreadyDone: [], noCustomer: [], failed: [], unmatched: plan.unmatched, considered: plan.considered };
+  const summary = { period: plan.period, label: plan.label, created: [], alreadyDone: [], noCustomer: [], failed: [], unmatched: plan.unmatched, missingFob: plan.missingFob || [], considered: plan.considered };
   for (const sup of plan.suppliers) {
     try {
       const r = await createOne(sup, plan, state);
@@ -238,7 +238,7 @@ async function runBillbacks(period) {
   summary.createdTotal = r2(summary.created.reduce((s, x) => s + x.total, 0));
   await query(`INSERT INTO billback_runs (period, status, ran_at, summary) VALUES ($1,'done',NOW(),$2)
                ON CONFLICT (period) DO UPDATE SET status='done', ran_at=NOW(), summary=$2`, [period, JSON.stringify(summary)]);
-  const noteworthy = summary.created.length || summary.noCustomer.length || summary.failed.length || summary.unmatched.length;   // a pure re-run with nothing new stays quiet
+  const noteworthy = summary.created.length || summary.noCustomer.length || summary.failed.length || summary.unmatched.length || summary.missingFob.length;   // a pure re-run with nothing new stays quiet
   summary.emailed = !noteworthy ? false : await sendSummary(summary, plan).catch(e => { console.error('Billback summary email failed:', e.message); return false; });
   return summary;
 }
@@ -259,6 +259,7 @@ async function sendSummary(s, plan) {
   const attn = [];
   if (s.noCustomer.length) attn.push(`<p><b>No QuickBooks customer found -- not billed:</b></p><ul>${s.noCustomer.map(x => `<li>${esc(x.supplier)} -- looked for "${esc(x.customerName)}" (${x.lines} lines, ${money(x.total)})</li>`).join('')}</ul>`);
   if (s.unmatched.length) attn.push(`<p><b>Billback lines not tied to a supplier -- not billed</b> (add the item # to the supplier's products in the PO tab):</p><ul>${s.unmatched.slice(0, 40).map(x => `<li>${esc(x.sku)} ${esc(x.wine)} (${esc(x.producer)}) -- ${money(x.amount)} on ${esc(x.invoice)}</li>`).join('')}${s.unmatched.length > 40 ? `<li>...and ${s.unmatched.length - 40} more</li>` : ''}</ul>`);
+  if (s.missingFob && s.missingFob.length) attn.push(`<p><b>Sample lines with no FOB case price in the PO tab -- billed at $0</b> (add the case price to the item in the PO tab, then run the month again if no invoice was made for that supplier yet):</p><ul>${s.missingFob.slice(0, 40).map(x => `<li>${esc(x.sku)} ${esc(x.wine)} (${esc(x.producer)}) on ${esc(x.invoice)}</li>`).join('')}${s.missingFob.length > 40 ? `<li>...and ${s.missingFob.length - 40} more</li>` : ''}</ul>`);
   if (s.failed.length) attn.push(`<p><b>Failed -- not billed:</b></p><ul>${s.failed.map(x => `<li>${esc(x.supplier)} (${money(x.total)}): ${esc(x.error)}</li>`).join('')}</ul>`);
   if (attn.length) html += `<div style="margin-top:18px;padding:12px 14px;background:#fff6e5;border:1px solid #f0d49a;border-radius:6px"><b>Needs attention</b>${attn.join('')}<p style="margin:6px 0 0;color:#555">After fixing, run the month again from the QuickBooks page in Toasted -- suppliers already billed are skipped.</p></div>`;
   if (s.alreadyDone.length) html += `<p style="color:#777;margin-top:14px">Already billed earlier, skipped: ${s.alreadyDone.map(x => esc(x.supplier) + (x.docNumber ? ' (' + esc(x.docNumber) + ')' : '')).join(', ')}</p>`;
