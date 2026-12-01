@@ -15509,6 +15509,56 @@ function renderFetchQuickBooks(){
 }
 
 // -- QBO SETTINGS PANEL --------------------------------------------------------
+// ── Monthly billbacks (QuickBooks page) ───────────────────────────────────────
+function _bbHeaders(){return{'Authorization':'Bearer '+window._authToken,'Content-Type':'application/json'}}
+const _bbMoney=n=>'$'+Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const _bbEsc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function billbackPreview(){
+  const box=document.getElementById('bb-result');const period=document.getElementById('bb-period').value;
+  box.innerHTML='<div style="font-size:12px;color:var(--text3)">Working it out...</div>';
+  let r;try{r=await fetch(TOASTED_BACKEND_URL+'/api/billbacks/preview?period='+encodeURIComponent(period),{headers:_bbHeaders()}).then(x=>x.json())}catch(e){box.innerHTML='<div style="color:var(--red);font-size:12px">Could not reach the server</div>';return}
+  if(!r.ok){box.innerHTML='<div style="color:var(--red);font-size:12px">'+_bbEsc(r.error||'Preview failed')+'</div>';return}
+  const p=r.plan;window._bbPlan=p;
+  let h='<div style="font-size:13px;font-weight:600;margin-bottom:6px">'+_bbEsc(p.label)+': '+p.suppliers.length+' supplier'+(p.suppliers.length!==1?'s':'')+', '+_bbMoney(p.grandTotal)+' in billbacks</div>';
+  if(!r.connected)h+='<div style="font-size:12px;color:#B35C00;margin-bottom:6px">Not connected to QuickBooks, so customers could not be checked.</div>';
+  if(p.suppliers.length){
+    h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="text-align:left;background:var(--bg3)"><th style="padding:6px 8px">Supplier</th><th style="padding:6px 8px">QuickBooks customer</th><th style="padding:6px 8px;text-align:right">Lines</th><th style="padding:6px 8px;text-align:right">Total</th><th style="padding:6px 8px">Status</th></tr>';
+    p.suppliers.forEach(s=>{
+      const st=s.existing?('<span style="color:var(--text3)">Already billed'+(s.existing.docNumber?' ('+_bbEsc(s.existing.docNumber)+')':'')+'</span>')
+        :(s.customerFound===false?'<span style="color:var(--red);font-weight:600">No "'+_bbEsc(s.customerName)+'" customer in QuickBooks</span>':'<span style="color:#1A6B34">Ready</span>');
+      h+='<tr style="border-top:1px solid var(--border)"><td style="padding:6px 8px">'+_bbEsc(s.supplier)+'</td><td style="padding:6px 8px">'+_bbEsc(s.customerName)+(s.customerFound===true?' &#10003;':'')+'</td><td style="padding:6px 8px;text-align:right">'+s.lineCount+'</td><td style="padding:6px 8px;text-align:right">'+_bbMoney(s.total)+'</td><td style="padding:6px 8px">'+st+'</td></tr>';
+      h+='<tr><td colspan="5" style="padding:0 8px 6px 8px;font-size:11px;color:var(--text3)">'+s.lines.map(_bbEsc).join('<br>')+'</td></tr>';
+    });
+    h+='</table></div>';
+  }
+  if(p.unmatched.length)h+='<div style="margin-top:10px;padding:10px 12px;background:#FFF6E5;border:1px solid #F0D49A;border-radius:var(--radius);font-size:12px"><b>'+p.unmatched.length+' billback line'+(p.unmatched.length!==1?'s':'')+' not tied to a supplier</b> (not billed). Add the item # to that supplier\'s products in the PO tab:<br>'+p.unmatched.slice(0,15).map(u=>_bbEsc(u.sku)+' '+_bbEsc(u.wine)+' ('+_bbEsc(u.producer)+') '+_bbMoney(u.amount)).join('<br>')+(p.unmatched.length>15?'<br>...and '+(p.unmatched.length-15)+' more':'')+'</div>';
+  if(!p.suppliers.length&&!p.unmatched.length)h+='<div style="font-size:12px;color:var(--text3)">No billbacks for this month.</div>';
+  box.innerHTML=h;
+}
+async function billbackRun(){
+  const period=document.getElementById('bb-period').value;const label=document.getElementById('bb-period').selectedOptions[0].textContent;
+  if(!confirm('Create the '+label+' billback invoices in QuickBooks now?\n\nThey are created but NOT emailed -- you send them from QuickBooks. Suppliers already billed for this month are skipped.\n\nIf you already billed '+label+' by hand in QuickBooks, do NOT run it -- it would duplicate those invoices.'))return;
+  const box=document.getElementById('bb-result');box.innerHTML='<div style="font-size:12px;color:var(--text3)">Creating invoices in QuickBooks... this can take a minute.</div>';
+  let r;try{r=await fetch(TOASTED_BACKEND_URL+'/api/billbacks/run',{method:'POST',headers:_bbHeaders(),body:JSON.stringify({period})}).then(x=>x.json())}catch(e){box.innerHTML='<div style="color:var(--red);font-size:12px">Could not reach the server -- check "Past billbacks" before trying again.</div>';return}
+  if(!r.ok){box.innerHTML='<div style="color:var(--red);font-size:12px">'+_bbEsc(r.error||'Run failed')+'</div>';return}
+  const s=r.summary;
+  let h='<div style="font-size:13px;font-weight:600;color:#1A6B34;margin-bottom:6px">'+s.created.length+' invoice'+(s.created.length!==1?'s':'')+' created in QuickBooks ('+_bbMoney(s.createdTotal)+')'+(s.emailed?' -- summary emailed':'')+'</div>';
+  s.created.forEach(c=>{h+='<div style="font-size:12px">'+_bbEsc(c.docNumber)+' -- '+_bbEsc(c.supplier)+' -- '+c.lines+' lines -- '+_bbMoney(c.total)+'</div>'});
+  if(s.alreadyDone.length)h+='<div style="font-size:12px;color:var(--text3);margin-top:6px">Already billed, skipped: '+s.alreadyDone.map(x=>_bbEsc(x.supplier)).join(', ')+'</div>';
+  if(s.noCustomer.length)h+='<div style="font-size:12px;color:var(--red);margin-top:6px"><b>No QuickBooks customer, not billed:</b> '+s.noCustomer.map(x=>_bbEsc(x.customerName)).join(', ')+'</div>';
+  if(s.failed.length)h+='<div style="font-size:12px;color:var(--red);margin-top:6px"><b>Failed:</b> '+s.failed.map(x=>_bbEsc(x.supplier)+' ('+_bbEsc(x.error)+')').join('; ')+'</div>';
+  if(s.unmatched.length)h+='<div style="font-size:12px;color:#B35C00;margin-top:6px">'+s.unmatched.length+' line(s) not tied to a supplier were not billed -- use Preview to see them.</div>';
+  box.innerHTML=h;
+}
+async function billbackHistory(){
+  const box=document.getElementById('bb-result');
+  let r;try{r=await fetch(TOASTED_BACKEND_URL+'/api/billbacks/history',{headers:_bbHeaders()}).then(x=>x.json())}catch(e){box.innerHTML='<div style="color:var(--red);font-size:12px">Could not reach the server</div>';return}
+  if(!r.ok){box.innerHTML='<div style="color:var(--red);font-size:12px">'+_bbEsc(r.error||'Failed')+'</div>';return}
+  if(!r.invoices.length){box.innerHTML='<div style="font-size:12px;color:var(--text3)">No billbacks have been created by Toasted yet.</div>';return}
+  let h='<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="text-align:left;background:var(--bg3)"><th style="padding:6px 8px">Month</th><th style="padding:6px 8px">Invoice</th><th style="padding:6px 8px">Supplier</th><th style="padding:6px 8px;text-align:right">Lines</th><th style="padding:6px 8px;text-align:right">Total</th></tr>';
+  r.invoices.forEach(i=>{h+='<tr style="border-top:1px solid var(--border)"><td style="padding:6px 8px">'+_bbEsc(i.period)+'</td><td style="padding:6px 8px">'+_bbEsc(i.doc_number||i.status)+'</td><td style="padding:6px 8px">'+_bbEsc(i.supplier_name)+'</td><td style="padding:6px 8px;text-align:right">'+i.line_count+'</td><td style="padding:6px 8px;text-align:right">'+_bbMoney(i.total)+'</td></tr>'});
+  box.innerHTML=h+'</table>';
+}
 function renderQBOSettings(){
   let html='<div class="card" style="margin-top:16px"><div class="card-header">';
   html+='<span class="card-title"><i class="ti ti-brand-quickbooks" style="vertical-align:-2px;margin-right:6px;color:#2CA01C"></i>QuickBooks Online</span>';
@@ -15592,6 +15642,21 @@ function renderQBOSettings(){
   html+='<div id="qbo-fetch-log" style="margin-top:12px;display:none"><div style="font-size:12px;font-weight:600;color:var(--text);margin-bottom:6px">Fetch results</div>';
   html+='<div id="qbo-fetch-log-body" style="background:#1E1E2E;border-radius:var(--radius);padding:12px;font-size:11px;font-family:monospace;color:#CDD6F4;line-height:1.8;max-height:200px;overflow-y:auto"></div></div>';
   html+='</div>'; // end fetch section
+
+  // ── MONTHLY BILLBACKS ───────────────────────────────────────────────────
+  {
+    const _now=new Date();const _mo=[];
+    for(let i=1;i<=12;i++){const d=new Date(_now.getFullYear(),_now.getMonth()-i,1);const v=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');_mo.push('<option value="'+v+'"'+(i===1?' selected':'')+'>'+d.toLocaleString('en-US',{month:'long',year:'numeric'})+'</option>')}
+    html+='<div style="margin-top:20px;padding-top:16px;border-top:2px solid var(--border)">';
+    html+='<div style="font-size:14px;font-weight:700;color:var(--text);margin-bottom:4px"><i class="ti ti-receipt-refund" style="vertical-align:-2px;margin-right:6px;color:#2CA01C"></i>Monthly billbacks</div>';
+    html+='<div style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.5">On the <b>2nd of each month</b> Toasted automatically creates last month\'s supplier billback invoices in QuickBooks (one per supplier, billed to <i>Supplier name (Bb)</i>, numbered BB-####) and emails a summary. The invoices are <b>not sent</b> -- you review and send them from QuickBooks. You can also preview or run a month by hand here.</div>';
+    html+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">';
+    html+='<select class="finput" id="bb-period" style="width:auto;font-size:12px">'+_mo.join('')+'</select>';
+    html+='<button class="btn btn-sm" onclick="billbackPreview()"><i class="ti ti-eye"></i> Preview</button>';
+    html+='<button class="btn btn-sm" style="background:#2CA01C;color:#fff;border-color:#2CA01C" onclick="billbackRun()" '+dis+'><i class="ti ti-file-invoice"></i> Create invoices in QuickBooks</button>';
+    html+='<button class="btn btn-sm" onclick="billbackHistory()"><i class="ti ti-history"></i> Past billbacks</button>';
+    html+='</div><div id="bb-result" style="margin-top:12px"></div></div>';
+  }
 
   html+='<details style="margin-top:16px"><summary style="cursor:pointer;font-size:12px;color:var(--text3);user-select:none">> One-time setup (admin/developer)</summary>';
   html+='<div style="margin-top:10px;background:#1E1E2E;border-radius:var(--radius);padding:14px;font-size:11px;font-family:monospace;color:#CDD6F4;line-height:1.7;overflow-x:auto;white-space:pre">'+escHtml(QBO_SETUP_GUIDE)+'</div></details>';
