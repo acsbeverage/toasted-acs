@@ -156,9 +156,16 @@ async function nextDocNumber() {
 }
 const docNo = n => 'BB-' + String(n).padStart(4, '0');
 
+// Finds the supplier's EXISTING QuickBooks customer: "<Supplier> (Bb)" first, then the plain supplier name.
+// Toasted never creates customers in QuickBooks.
+async function findBbCustomer(sup) {
+  const h = H_();
+  return (await h.findCustomerByName(sup.customerName)) || (await h.findCustomerByName(sup.supplier)) || null;
+}
+
 async function createOne(sup, info, state) {
   const h = H_();
-  const customer = await h.findCustomerByName(sup.customerName);
+  const customer = await findBbCustomer(sup);
   if (!customer) return { kind: 'noCustomer' };
   if (customer.Active === false) {                      // QuickBooks won't invoice an inactive customer
     const realm = (await h.getConnection()).realm_id;
@@ -257,7 +264,7 @@ async function sendSummary(s, plan) {
     <tr><td ${td} colspan="3"><b>Total billed</b></td><td ${td} align="right"><b>${money(s.createdTotal)}</b></td></tr></table>`;
   else html += `<p><b>No new invoices were created.</b></p>`;
   const attn = [];
-  if (s.noCustomer.length) attn.push(`<p><b>No QuickBooks customer found -- not billed:</b></p><ul>${s.noCustomer.map(x => `<li>${esc(x.supplier)} -- looked for "${esc(x.customerName)}" (${x.lines} lines, ${money(x.total)})</li>`).join('')}</ul>`);
+  if (s.noCustomer.length) attn.push(`<p><b>No QuickBooks customer found -- not billed:</b></p><ul>${s.noCustomer.map(x => `<li>${esc(x.supplier)} -- looked for "${esc(x.customerName)}" and "${esc(x.supplier)}" (${x.lines} lines, ${money(x.total)})</li>`).join('')}</ul>`);
   if (s.unmatched.length) attn.push(`<p><b>Billback lines not tied to a supplier -- not billed</b> (add the item # to the supplier's products in the PO tab):</p><ul>${s.unmatched.slice(0, 40).map(x => `<li>${esc(x.sku)} ${esc(x.wine)} (${esc(x.producer)}) -- ${money(x.amount)} on ${esc(x.invoice)}</li>`).join('')}${s.unmatched.length > 40 ? `<li>...and ${s.unmatched.length - 40} more</li>` : ''}</ul>`);
   if (s.missingFob && s.missingFob.length) attn.push(`<p><b>Sample lines with no FOB case price in the PO tab -- billed at $0</b> (add the case price to the item in the PO tab, then run the month again if no invoice was made for that supplier yet):</p><ul>${s.missingFob.slice(0, 40).map(x => `<li>${esc(x.sku)} ${esc(x.wine)} (${esc(x.producer)}) on ${esc(x.invoice)}</li>`).join('')}${s.missingFob.length > 40 ? `<li>...and ${s.missingFob.length - 40} more</li>` : ''}</ul>`);
   if (s.failed.length) attn.push(`<p><b>Failed -- not billed:</b></p><ul>${s.failed.map(x => `<li>${esc(x.supplier)} (${money(x.total)}): ${esc(x.error)}</li>`).join('')}</ul>`);
@@ -323,7 +330,7 @@ router.get('/preview', requireAdmin, async (req, res) => {
     try { connected = await qbConnected(); } catch (e) { /* treated as not connected */ }
     for (const s of plan.suppliers) {
       s.customerFound = null;
-      if (connected) { try { s.customerFound = !!(await H_().findCustomerByName(s.customerName)); } catch (e) { s.customerFound = null; } }
+      if (connected) { try { s.customerFound = !!(await findBbCustomer(s)); } catch (e) { s.customerFound = null; } }
       s.lines = s.lines.slice(0, 3).map(l => l.description).concat(s.lineCount > 3 ? [`...and ${s.lineCount - 3} more line${s.lineCount - 3 === 1 ? '' : 's'}`] : []);
     }
     res.json({ ok: true, connected, plan });
