@@ -69,7 +69,7 @@ const fmtQty = q => String(Number(Number(q).toFixed(4)));
 const fmtRate = r => (Math.abs(r - Math.round(r)) < 0.005 ? String(Math.round(r)) : r.toFixed(2));
 function describe(l) {
   const q = fmtQty(l.qty);
-  return `${l.wine}: DA Support ${q} ${Number(q) === 1 ? 'case' : 'cases'} @ $${fmtRate(l.rate)}/case for ${l.account}` +
+  return `${l.wine}: ${l.sample ? 'Sample' : 'DA Support'} ${q} ${Number(q) === 1 ? 'case' : 'cases'} @ $${fmtRate(l.rate)}/case for ${l.account}` +
     (l.rep ? ` - Sales Rep: ${l.rep}` : '') + ` - Invoice ${l.invoice}`;
 }
 
@@ -116,7 +116,7 @@ async function buildPlan(period) {
     if (!sup) sup = maps.bySupplierName.get(norm(producer)) || null;
     const line = {
       date: r[H['Date']], invoice: r[H['Invoice Number']], account: r[H['Account']] || '', rep: (r[H['Sales Rep']] || '').trim(),
-      wine: r[H['Wine Name']], sku, producer, qty: Number(r[H['Quantity']]) || 0, rate: Number(r[H['Bill Back Amount']]) || 0, amount: r2(total),
+      wine: r[H['Wine Name']], sku, producer, qty: Number(r[H['Quantity']]) || 0, rate: Number(r[H['Bill Back Amount']]) || 0, sample: r[H['Sample Order']] === 'Yes', amount: r2(total),
     };
     line.description = describe(line);
     if (!sup) { unmatched.push({ sku, wine: line.wine, producer, amount: line.amount, account: line.account, invoice: line.invoice }); continue; }
