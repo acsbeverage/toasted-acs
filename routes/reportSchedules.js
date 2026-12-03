@@ -187,7 +187,7 @@ async function buildRA5(from, to, producers, producerLabel) {
       r.date ? r.date.toISOString().slice(0, 10) : '',
       Number(qty.toFixed(4)), Number(unitPrice.toFixed(2)), Number(total.toFixed(2)),
       r.line_notes || '', r.order_notes || '', r.invoice_number, r.po_number || '',
-      'ACS Warehouse', r.is_sample ? 'Yes' : 'No',
+      'ACS Warehouse', (r.is_sample || r.sample_like) ? 'Yes' : 'No',
       Number(billBackAmount.toFixed(2)), Number(billBackTotal.toFixed(2)),
       priceLabel, r.abc_number || '',
       r.ship_street || '', r.ship_city || '', r.ship_state || '', r.ship_zip || '',
