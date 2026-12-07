@@ -15537,7 +15537,7 @@ async function billbackPreview(){
     h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="text-align:left;background:var(--bg3)"><th style="padding:6px 8px">Supplier</th><th style="padding:6px 8px">QuickBooks customer</th><th style="padding:6px 8px;text-align:right">Lines</th><th style="padding:6px 8px;text-align:right">Total</th><th style="padding:6px 8px">Status</th></tr>';
     p.suppliers.forEach(s=>{
       const st=s.existing?('<span style="color:var(--text3)">Already billed'+(s.existing.docNumber?' ('+_bbEsc(s.existing.docNumber)+')':'')+'</span>')
-        :(s.customerFound===false?'<span style="color:var(--red);font-weight:600">No "'+_bbEsc(s.customerName)+'" customer in QuickBooks</span>':'<span style="color:#1A6B34">Ready</span>');
+        :(s.customerFound===false?'<span style="color:var(--red);font-weight:600">No "'+_bbEsc(s.supplier)+'" customer in QuickBooks</span>':'<span style="color:#1A6B34">Ready</span>');
       h+='<tr style="border-top:1px solid var(--border)"><td style="padding:6px 8px">'+_bbEsc(s.supplier)+'</td><td style="padding:6px 8px">'+_bbEsc(s.customerName)+(s.customerFound===true?' &#10003;':'')+'</td><td style="padding:6px 8px;text-align:right">'+s.lineCount+'</td><td style="padding:6px 8px;text-align:right">'+_bbMoney(s.total)+'</td><td style="padding:6px 8px">'+st+'</td></tr>';
       h+='<tr><td colspan="5" style="padding:0 8px 6px 8px;font-size:11px;color:var(--text3)">'+s.lines.map(_bbEsc).join('<br>')+'</td></tr>';
     });
@@ -15546,7 +15546,14 @@ async function billbackPreview(){
   if(p.unmatched.length)h+='<div style="margin-top:10px;padding:10px 12px;background:#FFF6E5;border:1px solid #F0D49A;border-radius:var(--radius);font-size:12px"><b>'+p.unmatched.length+' billback line'+(p.unmatched.length!==1?'s':'')+' not tied to a supplier</b> (not billed). Add the item # to that supplier\'s products in the PO tab:<br>'+p.unmatched.slice(0,15).map(u=>_bbEsc(u.sku)+' '+_bbEsc(u.wine)+' ('+_bbEsc(u.producer)+') '+_bbMoney(u.amount)).join('<br>')+(p.unmatched.length>15?'<br>...and '+(p.unmatched.length-15)+' more':'')+'</div>';
   if(p.missingFob&&p.missingFob.length)h+='<div style="margin-top:10px;padding:10px 12px;background:#FFF6E5;border:1px solid #F0D49A;border-radius:var(--radius);font-size:12px"><b>'+p.missingFob.length+' sample line'+(p.missingFob.length!==1?'s':'')+' with no FOB case price in the PO tab</b> (billed at $0):<br>'+p.missingFob.slice(0,15).map(u=>_bbEsc(u.sku)+' '+_bbEsc(u.wine)+' ('+_bbEsc(u.producer)+') '+_bbEsc(u.invoice)).join('<br>')+(p.missingFob.length>15?'<br>...and '+(p.missingFob.length-15)+' more':'')+'</div>';
   if(!p.suppliers.length&&!p.unmatched.length)h+='<div style="font-size:12px;color:var(--text3)">No billbacks for this month.</div>';
+  h+='<div style="margin-top:10px"><button class="btn btn-sm" onclick="billbackCsv()"><i class="ti ti-download"></i> Download CSV</button></div>';
   box.innerHTML=h;
+}
+async function billbackCsv(){
+  const period=document.getElementById('bb-period').value;
+  let r;try{r=await fetch(TOASTED_BACKEND_URL+'/api/billbacks/csv?period='+encodeURIComponent(period),{headers:_bbHeaders()}).then(x=>x.json())}catch(e){toast('Could not reach the server');return}
+  if(!r.ok){toast(r.error||'Download failed');return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(csvBlob(r.csv));a.download='billbacks_'+period+'.csv';a.click();
 }
 async function billbackRun(){
   const period=document.getElementById('bb-period').value;const label=document.getElementById('bb-period').selectedOptions[0].textContent;
