@@ -336,6 +336,21 @@ router.get('/preview', requireAdmin, async (req, res) => {
     res.json({ ok: true, connected, plan });
   } catch (err) { console.error('Billback preview error:', err.message); res.status(500).json({ ok: false, error: err.message }); }
 });
+// Every line behind the preview (not just the first three), plus lines that can't be billed, as CSV text.
+router.get('/csv', requireAdmin, async (req, res) => {
+  try {
+    const period = req.query.period || previousPeriod();
+    const plan = await buildPlan(period);
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const hdr = ['Status', 'Invoice #', 'Supplier', 'Date', 'Order', 'Account', 'Sales Rep', 'Item #', 'Item', 'Producer', 'Cases', 'Rate per case', 'Amount', 'Sample', 'Note'];
+    const out = [hdr.map(q).join(',')];
+    for (const sup of plan.suppliers) for (const l of sup.lines)
+      out.push([sup.existing ? 'Already billed' : 'To bill', sup.existing && sup.existing.docNumber, sup.supplier, l.date, l.invoice, l.account, l.rep, l.sku, l.wine, l.producer, l.qty, l.rate, l.amount, l.sample ? 'Yes' : '', ''].map(q).join(','));
+    for (const u of plan.unmatched) out.push(['Not tied to a supplier', '', '', '', u.invoice, u.account, '', u.sku, u.wine, u.producer, '', '', u.amount, '', 'Add item # to a supplier in the PO tab'].map(q).join(','));
+    for (const u of plan.missingFob || []) out.push(['Sample, no FOB price', '', '', '', u.invoice, u.account, '', u.sku, u.wine, u.producer, '', '', 0, 'Yes', 'No case price in PO tab'].map(q).join(','));
+    res.json({ ok: true, period, csv: out.join('\r\n') });
+  } catch (err) { console.error('Billback csv error:', err.message); res.status(500).json({ ok: false, error: err.message }); }
+});
 router.post('/run', requireAdmin, async (req, res) => {
   try {
     if (_running) return res.status(409).json({ ok: false, error: 'A billback run is already in progress' });
