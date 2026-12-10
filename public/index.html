@@ -14386,6 +14386,26 @@ async function deleteProduct(sku){
   if(document.getElementById('products-tbody'))filterProducts();
   else showPage('products');
 }
+// Downloads every product in Manage Products (not just the filtered view) as a plain CSV.
+// Prices are per CASE; "Per bottle" columns are the stored per-bottle price. Active comes from the product's Active setting.
+function exportProductsCSV(){
+  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const tiers=TIERS.slice();
+  const head=['Item #','Name','Producer','Category','Spirit Type','Pack','Size','Active','Discontinued','Core','UPC','Stock (cases)','FOB Price','Orderable by reps','Admin only']
+    .concat(tiers.map(t=>t.name+' - Case Price')).concat(tiers.map(t=>t.name+' - Per Bottle')).concat(tiers.map(t=>t.name+' - DA'));
+  const lines=[head];
+  mainInventory().slice().sort((a,b)=>(a.name||'').localeCompare(b.name||'')).forEach(p=>{
+    ensureProductDetails(p);const d=p._details;
+    const btl=p.btl||1;
+    lines.push([p.sku,p.name,p.producer||'',p.cat||'',d.spiritType||'',btl,d.bottleSize||'',d.active||'Yes',d.discontinued?'Yes':'No',d.core||'No',d.upc||'',p.stock,d.fobPrice||0,d.orderableByReps===false?'No':'Yes',d.adminOnly?'Yes':'No']
+      .concat(tiers.map(t=>((p.prices&&p.prices[t.id])||0)*btl?(((p.prices&&p.prices[t.id])||0)*btl).toFixed(2):''))
+      .concat(tiers.map(t=>((p.prices&&p.prices[t.id])||0)?(+((p.prices[t.id])||0)).toFixed(4):''))
+      .concat(tiers.map(t=>((p.da&&p.da[t.id])||0)?(+p.da[t.id]).toFixed(2):'')));
+  });
+  const blob=csvBlob(lines.map(l=>l.map(q).join(',')).join('\r\n'));
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='toasted-products-'+new Date().toISOString().slice(0,10)+'.csv';a.click();
+  toast('Exported '+(lines.length-1)+' products');
+}
 function _filterProductsList(){
   return mainInventory().filter(p=>{
     const matchQ=!_prodSearch.trim()||matchesSearch(p.name+' '+p.sku+' '+(p.producer||''),_prodSearch);
@@ -14444,6 +14464,7 @@ function renderProducts(){
   if(!isAdmin){document.getElementById('main-content').innerHTML='<div style="padding:60px;text-align:center;color:var(--text3)">Admin access required.</div>';return;}
 
   document.getElementById('topbar-right').innerHTML=`
+    <button class="btn btn-sm" onclick="exportProductsCSV()" title="Download every product with Active status, pack, size and pricing"><i class="ti ti-download"></i> Export Products</button>
     <button class="btn btn-sm btn-success" onclick="openNewProduct()"><i class="ti ti-plus"></i> Add Product</button>`;
 
   const cats=[...new Set(PRODUCTS.map(p=>p.cat))].sort();
