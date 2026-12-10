@@ -8507,6 +8507,8 @@ function getLineCommissionDetail(item, repId){
   const rep=USERS.find(u=>u.id===repId);
   const repDefault=rep?rep.commission||0:0;
   if(!p)return{rate:0,source:'Sales Rep'};
+  // Combo bonus items ("100% BB") are zero-commission for every rep and every account
+  if((item.notes||'').trim()==='100% BB')return{rate:0,source:'Bonus (0%)'};
   const overrideKey='__comm_'+item.tier;
   if(p.prices && p.prices[overrideKey]!==undefined && p.prices[overrideKey]!==null){
     return{rate:p.prices[overrideKey],source:'Item Override'}; // standard-tier override
