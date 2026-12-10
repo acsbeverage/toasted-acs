@@ -5070,6 +5070,10 @@ function cancelEditPO(){
 }
 async function openEditPO(id){
   const order=await _fetchPOOrder(id);if(!order)return;
+  const _rs=(PO_RECV.statuses[id]||{}).status;
+  if(_rs==='received'||_rs==='partial'){
+    if(!confirm(order.poNumber+' has already been '+(_rs==='partial'?'partially ':'')+'received into inventory.\n\nYou can still correct prices, quantities and notes. Changes update the PO record only -- stock that was already added to inventory is NOT changed, so adjust inventory separately if a quantity was wrong.\n\nEdit this PO?'))return;
+  }
   toast('Loading PO for editing...');
   _poEditingId=id;_poEditingNumber=order.poNumber;_poEditingNotes=order.notes||'';_poSelectedSupplier=order.supplierId;_poSubview='new';
   await loadPOProducts(order.supplierId);
@@ -5419,7 +5423,7 @@ function filterPOHistory(){
     <td>${_poEmailBadge(o.emailStatus)}</td>
     <td style="white-space:nowrap;display:flex;gap:6px">
       ${(PO_RECV.statuses[o.id]||{}).status==='received'?'':`<button class="btn btn-sm btn-success" onclick="openReceivePO(${o.id})"><i class="ti ti-package-import"></i> PO Received</button>`}
-      ${(PO_RECV.statuses[o.id]||{}).status==='received'?'':`<button class="btn btn-sm btn-warning" onclick="openEditPO(${o.id})"><i class="ti ti-edit"></i> Edit</button>`}
+      <button class="btn btn-sm btn-warning" onclick="openEditPO(${o.id})"><i class="ti ti-edit"></i> Edit</button>
       <button class="btn btn-sm btn-pdf" onclick="exportPOPdf(${o.id})"><i class="ti ti-file-download"></i> PDF</button>
       <button class="btn btn-sm" onclick="sendPOEmailToSupplier(${o.id})"><i class="ti ti-mail"></i> ${o.emailStatus==='sent'?'Resend':'Send'}</button>
       <button class="btn-delete-item" title="Delete PO" onclick="deletePO(${o.id})"><i class="ti ti-trash"></i></button>
