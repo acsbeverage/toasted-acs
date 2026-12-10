@@ -69,7 +69,7 @@ const fmtQty = q => String(Number(Number(q).toFixed(4)));
 const fmtRate = r => (Math.abs(r - Math.round(r)) < 0.005 ? String(Math.round(r)) : r.toFixed(2));
 function describe(l) {
   const q = fmtQty(l.qty);
-  return `${l.wine}: ${l.sample ? 'Sample' : 'DA Support'} ${q} ${Number(q) === 1 ? 'case' : 'cases'} @ $${fmtRate(l.rate)}/case for ${l.account}` +
+  return `${l.wine}: ${l.bonus ? 'Bonus 100% Billback' : l.sample ? 'Sample' : 'DA Support'} ${q} ${Number(q) === 1 ? 'case' : 'cases'} @ $${fmtRate(l.rate)}/case for ${l.account}` +
     (l.rep ? ` - Sales Rep: ${l.rep}` : '') + ` - Invoice ${l.invoice}`;
 }
 
@@ -116,7 +116,7 @@ async function buildPlan(period) {
     if (!sup) sup = maps.bySupplierName.get(norm(producer)) || null;
     const line = {
       date: r[H['Date']], invoice: r[H['Invoice Number']], account: r[H['Account']] || '', rep: (r[H['Sales Rep']] || '').trim(),
-      wine: r[H['Wine Name']], sku, producer, qty: Number(r[H['Quantity']]) || 0, rate: Number(r[H['Bill Back Amount']]) || 0, sample: r[H['Sample Order']] === 'Yes', amount: r2(total),
+      wine: r[H['Wine Name']], sku, producer, qty: Number(r[H['Quantity']]) || 0, rate: Number(r[H['Bill Back Amount']]) || 0, bonus: String(r[H['Notes']] || '').trim() === '100% BB', sample: r[H['Sample Order']] === 'Yes', amount: r2(total),
     };
     line.description = describe(line);
     if (!sup) { unmatched.push({ sku, wine: line.wine, producer, amount: line.amount, account: line.account, invoice: line.invoice }); continue; }
@@ -345,7 +345,7 @@ router.get('/csv', requireAdmin, async (req, res) => {
     const hdr = ['Status', 'Invoice #', 'Supplier', 'Date', 'Order', 'Account', 'Sales Rep', 'Item #', 'Item', 'Producer', 'Cases', 'Rate per case', 'Amount', 'Sample', 'Note'];
     const out = [hdr.map(q).join(',')];
     for (const sup of plan.suppliers) for (const l of sup.lines)
-      out.push([sup.existing ? 'Already billed' : 'To bill', sup.existing && sup.existing.docNumber, sup.supplier, l.date, l.invoice, l.account, l.rep, l.sku, l.wine, l.producer, l.qty, l.rate, l.amount, l.sample ? 'Yes' : '', ''].map(q).join(','));
+      out.push([sup.existing ? 'Already billed' : 'To bill', sup.existing && sup.existing.docNumber, sup.supplier, l.date, l.invoice, l.account, l.rep, l.sku, l.wine, l.producer, l.qty, l.rate, l.amount, l.bonus ? 'Bonus 100%' : (l.sample ? 'Yes' : ''), ''].map(q).join(','));
     for (const u of plan.unmatched) out.push(['Not tied to a supplier', '', '', '', u.invoice, u.account, '', u.sku, u.wine, u.producer, '', '', u.amount, '', 'Add item # to a supplier in the PO tab'].map(q).join(','));
     for (const u of plan.missingFob || []) out.push(['Sample, no FOB price', '', '', '', u.invoice, u.account, '', u.sku, u.wine, u.producer, '', '', 0, 'Yes', 'No case price in PO tab'].map(q).join(','));
     res.json({ ok: true, period, csv: out.join('\r\n') });
