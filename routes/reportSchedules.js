@@ -98,6 +98,7 @@ async function buildRA5(from, to, producers, producerLabel) {
             u.fname as rep_fname, u.lname as rep_lname,
             o.id as invoice_number, o.po as po_number, COALESCE(o.delivery, o.date) AS date, o.is_sample, o.notes as order_notes,
             oi.cases, oi.bottles, oi.rate, oi.tier, oi.notes as line_notes, oi.discount_pct, oi.is_manual, oi.sample_full,
+            (TRIM(COALESCE(oi.notes,'')) = '100% BB') AS is_bonus,
             (o.is_sample OR o.order_type = 'sample' OR COALESCE(a.is_sample_account, FALSE) OR a.name ~* '^\\s*samples?\\y') AS sample_like,
             (SELECT pp.case_price FROM po_products pp WHERE pp.vintage = p.sku AND pp.case_price > 0 ORDER BY pp.id LIMIT 1) AS po_case_price,
             (SELECT ptp.price FROM product_tier_prices ptp
@@ -175,7 +176,14 @@ async function buildRA5(from, to, producers, producerLabel) {
     // Sample orders: the supplier funds the sample. Billback = the item's FOB case cost from the PO tab x the
     // funded share (50% standard, 100% when the line is marked "100% supplier funded") -- this replaces the
     // tier DA for these lines. No PO-tab FOB price = $0 and the line is reported in missingFob.
-    if (r.sample_like) {
+    // Combo "Bonus / 100% BB" lines (Notes = "100% BB"): never a normal tier DA. The supplier is billed back 100% of the
+    // item's FOB case cost from the PO tab, whether the bonus is whole cases or single bottles (qty is case-equivalent).
+    // Bonus beats the sample rule when both apply.
+    if (r.is_bonus) {
+      const fobCase = parseFloat(r.po_case_price) || 0;
+      if (fobCase > 0) billBackAmount = fobCase;
+      else { billBackAmount = 0; missingFob.push({ sku: r.wine_code, wine: r.wine_name, producer: r.producer, invoice: r.invoice_number, account: r.account_name || '' }); }
+    } else if (r.sample_like) {
       const fobCase = parseFloat(r.po_case_price) || 0;
       if (fobCase > 0) billBackAmount = fobCase * (r.sample_full ? 1 : 0.5);
       else { billBackAmount = 0; missingFob.push({ sku: r.wine_code, wine: r.wine_name, producer: r.producer, invoice: r.invoice_number, account: r.account_name || '' }); }
